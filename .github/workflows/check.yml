@@ -1,0 +1,56 @@
+name: Ticket check
+
+# Each run checks every 2 minutes for ~5h40m, then starts the next run itself,
+# so checks never depend on GitHub's (unreliable) cron. The hourly cron is only
+# a backup that restarts the chain if it ever breaks.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # save state.json so we alert only once
+  actions: write    # start the next run
+
+concurrency:
+  group: ticket-check
+  cancel-in-progress: false   # a backup run waits instead of killing the live one
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      MOVIES: dune-part-three,avengers-doomsday
+      TARGET_DATE: 23-12-2026
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      LOOP_MINUTES: "340"
+      INTERVAL_SECONDS: "120"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check every 2 minutes
+        run: |
+          git config user.name "ticket-bot"
+          git config user.email "ticket-bot@users.noreply.github.com"
+          end=$(( $(date +%s) + LOOP_MINUTES * 60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            echo "--- $(date -u +%H:%M:%S) UTC"
+            python check.py || echo "check failed, retrying next round"
+            if [ -n "$(git status --porcelain state.json)" ]; then
+              git add state.json
+              git commit -q -m "Update alert state"
+              git pull -q --rebase && git push -q || echo "state push failed"
+            fi
+            sleep "$INTERVAL_SECONDS"
+          done
+
+      - name: Start next run
+        if: ${{ !cancelled() }}   # cancelling a run stops the chain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run check.yml --ref main
