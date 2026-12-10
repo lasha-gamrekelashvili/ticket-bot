@@ -6,7 +6,11 @@ name: Ticket check
 on:
   schedule:
     - cron: "17 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      loop_minutes:
+        description: "How long this run keeps checking (minutes)"
+        default: "340"
 
 permissions:
   contents: write   # save state.json so we alert only once
@@ -24,7 +28,7 @@ jobs:
       MOVIES: dune-part-three,avengers-doomsday
       TARGET_DATE: 23-12-2026
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-      LOOP_MINUTES: "340"
+      LOOP_MINUTES: ${{ inputs.loop_minutes || '340' }}
       INTERVAL_SECONDS: "120"
     steps:
       - uses: actions/checkout@v4
